@@ -140,7 +140,12 @@ static Timings run_trial(AllocatorKind kind, const Workload *workload, size_t by
         fail("Could not initialize the requested arena");
     }
 
-    void *groups[LIVE_BATCHES][BATCH_SIZE];
+    void *(*groups)[BATCH_SIZE] = malloc(LIVE_BATCHES * sizeof(*groups));
+    if (groups == NULL) {
+        unmap_memory(memory, bytes);
+        fail("Could not allocate the benchmark groups");
+    }
+
     Timings times = {0};
     for (size_t batch = 0; batch < BATCH_COUNT; ++batch) {
         void **blocks = groups[batch % LIVE_BATCHES];
@@ -156,6 +161,7 @@ static Timings run_trial(AllocatorKind kind, const Workload *workload, size_t by
 
         for (size_t i = 0; i < BATCH_SIZE; ++i) {
             if (blocks[i] == NULL) {
+                free(groups);
                 unmap_memory(memory, bytes);
                 fail("An allocation failed during the speed comparison");
             }
@@ -166,6 +172,7 @@ static Timings run_trial(AllocatorKind kind, const Workload *workload, size_t by
         times.free_ns += time_release(allocator, groups[group]);
     }
 
+    free(groups);
     unmap_memory(memory, bytes);
     times.alloc_ns /= BATCH_COUNT * BATCH_SIZE;
     times.free_ns /= BATCH_COUNT * BATCH_SIZE;
@@ -203,9 +210,8 @@ static void compare_speed(const char *name, const Workload *workload, size_t byt
     }
 }
 
-static size_t fill_then_release(Allocator *allocator, size_t size, size_t limit)
+static size_t fill_then_release(Allocator *allocator, size_t size, size_t limit, void **blocks)
 {
-    void *blocks[ARENA_SIZE / SMALL_BLOCK];
     size_t count = 0;
     for (; count < limit; ++count) {
         blocks[count] = allocator_alloc(allocator, size);
@@ -223,22 +229,29 @@ static void compare_reuse(size_t bytes)
 {
     size_t small_limit = ARENA_SIZE / SMALL_BLOCK;
     size_t large_limit = ARENA_SIZE / LARGE_BLOCK;
+    void **blocks = malloc((ARENA_SIZE / SMALL_BLOCK) * sizeof(*blocks));
+    if (blocks == NULL) {
+        fail("Could not allocate the size change buffers");
+    }
+
     printf("\nSize change: fill with 4 KiB blocks, free every block, then request 32 KiB blocks.\n");
     printf("%-13s %14s %14s %14s\n", "Allocator", "4 KiB blocks", "32 KiB blocks", "Use after shift");
     for (size_t index = 0; index < ALLOCATOR_COUNT; ++index) {
         void *memory = map_memory(bytes);
         Allocator *allocator = allocator_create(kinds[index], memory, bytes);
         if (allocator == NULL || allocator_capacity(allocator) != ARENA_SIZE) {
+            free(blocks);
             unmap_memory(memory, bytes);
             fail("Could not initialize the requested arena");
         }
-        size_t small_count = fill_then_release(allocator, SMALL_BLOCK, small_limit);
-        size_t large_count = fill_then_release(allocator, LARGE_BLOCK, large_limit);
+        size_t small_count = fill_then_release(allocator, SMALL_BLOCK, small_limit, blocks);
+        size_t large_count = fill_then_release(allocator, LARGE_BLOCK, large_limit, blocks);
         printf("%-13s %5zu/%-8zu %5zu/%-8zu %13.2f%%\n", allocator_names[index],
             small_count, small_limit, large_count, large_limit,
            100.0 * (double)(large_count * LARGE_BLOCK) / (double)bytes);
         unmap_memory(memory, bytes);
     }
+    free(blocks);
 }
 
 int main(void)

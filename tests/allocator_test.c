@@ -115,7 +115,8 @@ static void check_payloads(AllocatorKind kind)
     size_t sizes[SLOTS] = {0};
     uint32_t random = 18;
     for (size_t step = 0; step < OPERATIONS; ++step) {
-        random = random * UINT32_C(1664525) + UINT32_C(1013904223);
+        uint64_t next = (uint64_t)random * UINT64_C(1664525) + UINT64_C(1013904223);
+        random = (uint32_t)(next & UINT32_MAX);
         size_t slot = (random >> 16) % SLOTS;
         unsigned char marker = (unsigned char)(slot + 1);
         if (blocks[slot] != NULL) {
