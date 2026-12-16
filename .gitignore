@@ -1,0 +1,4 @@
+/build/
+/allocator_bench
+/allocator_test
+*.odt
