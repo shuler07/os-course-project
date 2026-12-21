@@ -2,3 +2,5 @@
 /allocator_bench
 /allocator_test
 *.odt
+*.docx
+!/report/report.docx
